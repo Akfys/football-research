@@ -2,8 +2,9 @@
 const POS=['Goalkeepers','Right Backs','Centre Backs','Left Backs','Defensive Midfielders','Central Midfielders','Attacking Midfielders','Right Wingers','Left Wingers','Strikers'];
 const TEAMSEC=['Club History','Stadium Information','City Information','Club Legends','Arabic Players Who Represented the Club','Current Transfers','Historical Transfers','Club Records','Tactical Information','Other Information'];
 const MATCH=['تاريخ {A}','تاريخ {B}','تاريخ مواجهات الفريقين','مباريات لا تنسى (إن وجدت)','أساطير {A}','أساطير {B}','لعيبة لعبت للفريقين','لعيبة عرب لعبت لـ {A}','لعيبة عرب لعبت لـ {B}','صفقات {A}','صفقات {B}','أداء {A} الموسم الماضي','أداء {B} الموسم الماضي','أداء {A} الموسم الحالي','أداء {B} الموسم الحالي','مدرب {A}','مدرب {B}','مواجهات المدربين','بطولات {A}','بطولات {B}','حكم المباراة','ملعب المباراة','مدينة المباراة','معلومات عن البطولة'];
-const DOT=['⚪','🟡','🟢'], STN=['فاضية','محتاجة تعديل','متأكد منها'];
-const dot=x=>`<button data-a="st" data-id="${x.id}" title="${STN[x.st||0]}" aria-label="الحالة: ${STN[x.st||0]}">${DOT[x.st||0]}</button>`;
+const MATCH_EN=['{A}: Club History', '{B}: Club History', 'Head-to-Head History', 'Memorable Matches (if any)', '{A}: Legends', '{B}: Legends', 'Players Who Played for Both Clubs', 'Arab Players at {A}', 'Arab Players at {B}', '{A}: Transfers', '{B}: Transfers', '{A}: Last Season', '{B}: Last Season', '{A}: Current Season', '{B}: Current Season', '{A}: Coach', '{B}: Coach', 'Coaches Head-to-Head', '{A}: Trophies', '{B}: Trophies', 'Match Referee', 'Match Stadium', 'Match City', 'Competition Information'];
+const DOT=['⚪','🟡','🟢'], STN=['Empty','Needs editing','Verified'];
+const dot=x=>`<button data-a="st" data-id="${x.id}" title="${STN[x.st||0]}" aria-label="Status: ${STN[x.st||0]}">${DOT[x.st||0]}</button>`;
 const $=s=>document.querySelector(s);
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -22,6 +23,8 @@ function write(puts=[],dels=[],clear=false){return new Promise((ok,no)=>{
   t.onabort=t.onerror=()=>{alert('NOT SAVED: '+(t.error?.message||'storage error')+'. Keep this page open and copy your text.');no(t.error)};
 })}
 async function load(){const a=await new Promise((ok,no)=>{const q=db.transaction('r').objectStore('r').getAll();q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});R=new Map(a.filter(x=>x.type!=='gone').map(x=>[x.id,x]));
+  for(const m of R.values())if(m.type==='match'){const [A,B]=m.name.split(' × '),fill=t=>t.replace('{A}',()=>A).replace('{B}',()=>B);
+    m.sections.forEach(x=>{const k=MATCH_EN.findIndex(t=>fill(t)===x.title);if(k>=0)x.title=fill(MATCH[k])})}
   for(const p of R.values())if(p.type==='player'&&typeof p.text!=='string'){
     p.text=[...p.fields.filter(f=>f.v).map(f=>f.k+': '+f.v),...p.sections.filter(x=>x.text).map(x=>x.title+'\n'+x.text)].join('\n\n');p.fields=[];p.sections=[]}}
 const save=async(...x)=>{await write(x);x.forEach(o=>R.set(o.id,o))};
@@ -71,15 +74,15 @@ async function playerForm(p,teamId){const v=await ask(p?'Edit player':'Add playe
   if(!v?.name)return;const o=p||{id:uid(),type:'player',teamId,order:Date.now(),text:'',sections:[],fields:[],transfers:[]};
   Object.assign(o,{name:v.name,num:v.num,pos:+v.pos,sec:v.sec});if(v.photo)o.photo=v.photo;await save(o)}
 async function matchForm(){
-  const teams=all('team');if(teams.length<2)return alert('ضيف ناديين على الأقل الأول.');
+  const teams=all('team');if(teams.length<2)return alert('Add at least two clubs first.');
   const o=teams.map(t=>[t.id,t.name+' ('+(R.get(t.countryId)?.name||'')+')']);
-  const v=await ask('مباراة جديدة',[['a','الفريق الأول','select',o[0][0],o],['b','الفريق الثاني','select',o[1][0],o]]);if(!v)return;
-  if(v.a===v.b)return alert('اختار فريقين مختلفين.');
+  const v=await ask('New match',[['a','First team','select',o[0][0],o],['b','Second team','select',o[1][0],o]]);if(!v)return;
+  if(v.a===v.b)return alert('Choose two different teams.');
   const A=R.get(v.a).name,B=R.get(v.b).name,id=uid();
   await save({id,type:'match',name:A+' × '+B,order:Date.now(),archived:0,fields:[],sections:sections(MATCH.map(t=>t.replace('{A}',()=>A).replace('{B}',()=>B)))});
   location.hash='m/'+id}
 const done=m=>m.sections.filter(x=>x.st===2).length+' / '+m.sections.length+' 🟢';
-const mcard=m=>`<div class="card"><a href="#m/${m.id}"><b dir="auto">${E(m.name)}</b><span class="mute">${done(m)}</span></a>${m.archived?`<div class="bar">${btn('restore','استرجاع',m.id,'')}${btn('del','مسح نهائي',m.id,'d')}</div>`:''}</div>`;
+const mcard=m=>`<div class="card"><a href="#m/${m.id}"><b dir="auto">${E(m.name)}</b><span class="mute">${done(m)}</span></a>${m.archived?`<div class="bar">${btn('restore','Restore',m.id,'')}${btn('del','Delete forever',m.id,'d')}</div>`:''}</div>`;
 async function transfer(p){
   const teams=all('team').filter(t=>t.id!==p.teamId);if(!teams.length)return alert('Add the destination club first.');
   const cs=all('country').filter(c=>teams.some(t=>t.countryId===c.id));
@@ -108,9 +111,9 @@ const pages={
   s:(oid,sid)=>{const o=R.get(oid),s=o.sections.find(x=>x.id===sid),back=`#${{team:'t',player:'p',match:'m'}[o.type]}/${oid}`;
     return `<a class="mute" href="${back}">‹ ${E(o.name)}</a><h1 dir="auto">${E(s.title)}</h1><div class="bar">${o.type==='match'?dot(s):''}${btn('scopy','Copy',sid,'p')}${btn('write','Edit',sid,'')}${btn('sren','Rename',sid,'')}${btn('sdel','Delete',sid,'d')}</div><div class="read" id="text" data-s="${sid}">${E(s.text)||'Nothing here yet. Press Edit and paste your research.'}</div>`},
   m:id=>{
-    if(!id){const l=all('match').filter(m=>!m.archived);return head('Matches','',btn('addm','إضافة مباراة','','p')+'<a href="#ar">الأرشيف</a>')+`<div class="grid">${l.map(mcard).join('')||'<p>مفيش مباريات لسه.</p>'}</div>`}
-    const m=R.get(id);return head(m.name,m.archived?'#ar':'#m',m.archived?btn('restore','استرجاع',id,''):btn('arch','أرشيف',id,''))+`<p class="mute">${done(m)}</p><div dir="rtl">${m.sections.map(x=>`<div class="row">${dot(x)}<a href="#s/${id}/${x.id}">${E(x.title)}</a>${btn('scopy','نسخ',x.id,'p')}</div>`).join('')}</div>`},
-  ar:()=>head('أرشيف المباريات','#m')+`<div class="grid">${all('match').filter(m=>m.archived).map(mcard).join('')||'<p>الأرشيف فاضي.</p>'}</div>`,
+    if(!id){const l=all('match').filter(m=>!m.archived);return head('Matches','',btn('addm','Add match','','p')+'<a href="#ar">Archive</a>')+`<div class="grid">${l.map(mcard).join('')||'<p>No matches yet.</p>'}</div>`}
+    const m=R.get(id);return head(m.name,m.archived?'#ar':'#m',m.archived?btn('restore','Restore',id,''):btn('arch','Archive',id,''))+`<p class="mute">${done(m)}</p><div dir="rtl">${m.sections.map(x=>`<div class="row">${dot(x)}<a href="#s/${id}/${x.id}">${E(x.title)}</a>${btn('scopy','Copy',x.id,'p')}</div>`).join('')}</div>`},
+  ar:()=>head('Match archive','#m')+`<div class="grid">${all('match').filter(m=>m.archived).map(mcard).join('')||'<p>The archive is empty.</p>'}</div>`,
   q:()=>`<h1>Search</h1><div class="bar"><input id="q" placeholder="Name or any research text" dir="auto"><select id="fc"><option value="">All countries</option>${all('country').map(c=>`<option value="${c.id}">${E(c.name)}</option>`)}</select><select id="ft"><option value="">All teams</option>${all('team').map(t=>`<option value="${t.id}">${E(t.name)}</option>`)}</select><select id="fp"><option value="">All positions</option>${POS.map((p,i)=>`<option value="${i}">${p}</option>`)}</select></div><div id="res"></div>`,
   data:()=>{const free=all('player').filter(p=>!R.get(p.teamId)),last=R.get('meta')?.backup;
     return head('Database and backup','',btn('export','Export backup','','p')+btn('import','Restore from file','',''))+`<input type="file" id="file" accept=".json" hidden><p>Last backup exported: <b>${last?new Date(last).toLocaleString():'never'}</b></p><p>${all('country').length} countries, ${all('team').length} teams, ${all('player').length} players.</p><p class="mute">A copy is kept on this device, and in your cloud once connected. Keep exporting backups as well.</p><h3>Players without a club</h3><div class="grid">${free.map(pcard).join('')||'<span class="mute">None</span>'}</div>`},
@@ -150,7 +153,7 @@ async function act(a,id){
   if(a==='mode'){editing=!editing}
   else if(a==='cloud'){await connect();return}
   else if(a==='addm'){await matchForm()}
-  else if(a==='arch'||a==='restore'){rec.archived=a==='arch'?1:0;await save(rec);if(a==='arch'){location.hash='m';toast('اتنقلت للأرشيف')}}
+  else if(a==='arch'||a==='restore'){rec.archived=a==='arch'?1:0;await save(rec);if(a==='arch'){location.hash='m';toast('Moved to archive')}}
   else if(a==='sort')teamSort=teamSort==='az'?'manual':'az';
   else if(a==='addc')await countryForm();
   else if(a==='addt')await teamForm(null,id);
@@ -162,7 +165,7 @@ async function act(a,id){
     const l=rec.type==='country'?all('country'):rec.type==='team'?inC(rec.countryId):squad(rec.teamId).filter(p=>p.pos===rec.pos);
     await swap(rec,l[l.indexOf(rec)+(a==='up'?-1:1)])}
   else if(a==='del'){
-    const msg={country:'Delete this country and its teams? Player profiles are kept under "without a club".',team:'Delete this team and its research? Player profiles are kept under "without a club".',match:'متأكد إنك عايز تمسح المباراة دي نهائي؟',player:'Permanently delete this player and all his research?'}[rec.type];
+    const msg={country:'Delete this country and its teams? Player profiles are kept under "without a club".',team:'Delete this team and its research? Player profiles are kept under "without a club".',match:'Permanently delete this match and all its research?',player:'Permanently delete this player and all his research?'}[rec.type];
     if(!confirm(msg))return;
     const teams=rec.type==='country'?inC(id):rec.type==='team'?[rec]:[];
     const freed=teams.flatMap(t=>squad(t.id));freed.forEach(p=>p.teamId=null);
