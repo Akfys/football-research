@@ -1,6 +1,9 @@
 'use strict';
 const POS=['Goalkeepers','Right Backs','Centre Backs','Left Backs','Defensive Midfielders','Central Midfielders','Attacking Midfielders','Right Wingers','Left Wingers','Strikers'];
 const TEAMSEC=['Club History','Stadium Information','City Information','Club Legends','Arabic Players Who Represented the Club','Current Transfers','Historical Transfers','Club Records','Tactical Information','Other Information'];
+const MATCH=['تاريخ {A}','تاريخ {B}','تاريخ مواجهات الفريقين','مباريات لا تنسى (إن وجدت)','أساطير {A}','أساطير {B}','لعيبة لعبت للفريقين','لعيبة عرب لعبت لـ {A}','لعيبة عرب لعبت لـ {B}','صفقات {A}','صفقات {B}','أداء {A} الموسم الماضي','أداء {B} الموسم الماضي','أداء {A} الموسم الحالي','أداء {B} الموسم الحالي','مدرب {A}','مدرب {B}','مواجهات المدربين','بطولات {A}','بطولات {B}','حكم المباراة','ملعب المباراة','مدينة المباراة','معلومات عن البطولة'];
+const DOT=['⚪','🟡','🟢'], STN=['فاضية','محتاجة تعديل','متأكد منها'];
+const dot=x=>`<button data-a="st" data-id="${x.id}" title="${STN[x.st||0]}" aria-label="الحالة: ${STN[x.st||0]}">${DOT[x.st||0]}</button>`;
 const $=s=>document.querySelector(s);
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -67,6 +70,16 @@ async function teamForm(t,countryId){const v=await ask(t?'Edit team':'Add team',
 async function playerForm(p,teamId){const v=await ask(p?'Edit player':'Add player',[['name','Common name','text',p?.name],['num','Shirt number','number',p?.num],['pos','Main position','select',String(p?.pos??0),posOpts],['sec','Secondary positions','text',p?.sec],['photo','Photo','file']]);
   if(!v?.name)return;const o=p||{id:uid(),type:'player',teamId,order:Date.now(),text:'',sections:[],fields:[],transfers:[]};
   Object.assign(o,{name:v.name,num:v.num,pos:+v.pos,sec:v.sec});if(v.photo)o.photo=v.photo;await save(o)}
+async function matchForm(){
+  const teams=all('team');if(teams.length<2)return alert('ضيف ناديين على الأقل الأول.');
+  const o=teams.map(t=>[t.id,t.name+' ('+(R.get(t.countryId)?.name||'')+')']);
+  const v=await ask('مباراة جديدة',[['a','الفريق الأول','select',o[0][0],o],['b','الفريق الثاني','select',o[1][0],o]]);if(!v)return;
+  if(v.a===v.b)return alert('اختار فريقين مختلفين.');
+  const A=R.get(v.a).name,B=R.get(v.b).name,id=uid();
+  await save({id,type:'match',name:A+' × '+B,order:Date.now(),archived:0,fields:[],sections:sections(MATCH.map(t=>t.replace('{A}',()=>A).replace('{B}',()=>B)))});
+  location.hash='m/'+id}
+const done=m=>m.sections.filter(x=>x.st===2).length+' / '+m.sections.length+' 🟢';
+const mcard=m=>`<div class="card"><a href="#m/${m.id}"><b dir="auto">${E(m.name)}</b><span class="mute">${done(m)}</span></a>${m.archived?`<div class="bar">${btn('restore','استرجاع',m.id,'')}${btn('del','مسح نهائي',m.id,'d')}</div>`:''}</div>`;
 async function transfer(p){
   const teams=all('team').filter(t=>t.id!==p.teamId);if(!teams.length)return alert('Add the destination club first.');
   const cs=all('country').filter(c=>teams.some(t=>t.countryId===c.id));
@@ -92,8 +105,12 @@ const pages={
     return head(c.name,'#',btn('addt','Add team',id,'p')+btn('sort',teamSort==='az'?'Manual order':'Sort A to Z','',''))+`<input id="filter" placeholder="Filter teams" aria-label="Filter teams"><p></p><div class="grid">${t.map(t=>`<div class="card team"><a href="#t/${t.id}"><img class="logo" src="${E(t.logo||SHIELD)}" alt=""><b dir="auto">${E(t.name)}</b><span class="mute">${E(t.label)}</span></a>${tools(t.id)}</div>`).join('')||'<p>No teams yet. Press Add team.</p>'}</div>`},
   t:id=>{const t=R.get(id),s=squad(id);return head(t.name,'#c/'+t.countryId,btn('addp','Add player',id,'p')+btn('edit','Edit club',id,''))+`<img class="logo" src="${E(t.logo||SHIELD)}" alt=""> <span class="mute">${E(t.label)}</span>${extras(t)}<h3>Squad</h3>${POS.map((n,i)=>{const g=s.filter(p=>p.pos===i);return `<h4>${n}</h4><div class="grid">${g.map(pcard).join('')||'<span class="mute">None yet</span>'}</div>`}).join('')}`},
   p:id=>{const p=R.get(id);return head(p.name,p.teamId?'#t/'+p.teamId:'#data',btn('scopy','Copy',id,'p')+btn('write','Edit text',id,'')+btn('move','Transfer player',id,'')+btn('edit','Edit player',id,''))+`<img class="av" src="${E(p.photo||SIL)}" alt=""><p>${E(clubName(p))}, ${POS[p.pos]}${p.num?', No. '+E(p.num):''}${p.sec?'<br>Also plays: '+E(p.sec):''}</p><div class="read" id="text">${E(p.text)||'Nothing here yet. Press Edit text and paste your research.'}</div><h3>Transfer history</h3>${p.transfers.map(x=>`<div class="row"><span dir="auto">${E(x.date)}: ${E(x.from)} to ${E(x.to)} ${E(x.note)}</span>${btn('xedit','Edit',x.id)}${btn('xdel','✕',x.id,'m d')}</div>`).join('')||'<p class="mute">No transfers recorded.</p>'}${btn('xadd','Add past transfer')}`},
-  s:(oid,sid)=>{const o=R.get(oid),s=o.sections.find(x=>x.id===sid),back=`#${o.type==='team'?'t':'p'}/${oid}`;
-    return `<a class="mute" href="${back}">‹ ${E(o.name)}</a><h1 dir="auto">${E(s.title)}</h1><div class="bar">${btn('scopy','Copy',sid,'p')}${btn('write','Edit',sid,'')}${btn('sren','Rename',sid,'')}${btn('sdel','Delete',sid,'d')}</div><div class="read" id="text" data-s="${sid}">${E(s.text)||'Nothing here yet. Press Edit and paste your research.'}</div>`},
+  s:(oid,sid)=>{const o=R.get(oid),s=o.sections.find(x=>x.id===sid),back=`#${{team:'t',player:'p',match:'m'}[o.type]}/${oid}`;
+    return `<a class="mute" href="${back}">‹ ${E(o.name)}</a><h1 dir="auto">${E(s.title)}</h1><div class="bar">${o.type==='match'?dot(s):''}${btn('scopy','Copy',sid,'p')}${btn('write','Edit',sid,'')}${btn('sren','Rename',sid,'')}${btn('sdel','Delete',sid,'d')}</div><div class="read" id="text" data-s="${sid}">${E(s.text)||'Nothing here yet. Press Edit and paste your research.'}</div>`},
+  m:id=>{
+    if(!id){const l=all('match').filter(m=>!m.archived);return head('Matches','',btn('addm','إضافة مباراة','','p')+'<a href="#ar">الأرشيف</a>')+`<div class="grid">${l.map(mcard).join('')||'<p>مفيش مباريات لسه.</p>'}</div>`}
+    const m=R.get(id);return head(m.name,m.archived?'#ar':'#m',m.archived?btn('restore','استرجاع',id,''):btn('arch','أرشيف',id,''))+`<p class="mute">${done(m)}</p><div dir="rtl">${m.sections.map(x=>`<div class="row">${dot(x)}<a href="#s/${id}/${x.id}">${E(x.title)}</a>${btn('scopy','نسخ',x.id,'p')}</div>`).join('')}</div>`},
+  ar:()=>head('أرشيف المباريات','#m')+`<div class="grid">${all('match').filter(m=>m.archived).map(mcard).join('')||'<p>الأرشيف فاضي.</p>'}</div>`,
   q:()=>`<h1>Search</h1><div class="bar"><input id="q" placeholder="Name or any research text" dir="auto"><select id="fc"><option value="">All countries</option>${all('country').map(c=>`<option value="${c.id}">${E(c.name)}</option>`)}</select><select id="ft"><option value="">All teams</option>${all('team').map(t=>`<option value="${t.id}">${E(t.name)}</option>`)}</select><select id="fp"><option value="">All positions</option>${POS.map((p,i)=>`<option value="${i}">${p}</option>`)}</select></div><div id="res"></div>`,
   data:()=>{const free=all('player').filter(p=>!R.get(p.teamId)),last=R.get('meta')?.backup;
     return head('Database and backup','',btn('export','Export backup','','p')+btn('import','Restore from file','',''))+`<input type="file" id="file" accept=".json" hidden><p>Last backup exported: <b>${last?new Date(last).toLocaleString():'never'}</b></p><p>${all('country').length} countries, ${all('team').length} teams, ${all('player').length} players.</p><p class="mute">A copy is kept on this device, and in your cloud once connected. Keep exporting backups as well.</p><h3>Players without a club</h3><div class="grid">${free.map(pcard).join('')||'<span class="mute">None</span>'}</div>`},
@@ -107,7 +124,7 @@ function render(){
   route=location.hash.slice(1).split('/');
   const [p,a,b]=route;let html;try{html=(pages[p]||pages[''])(a,b)}catch{html='<h1>Not found</h1><a href="#">Back to countries</a>'}
   $('#main').innerHTML=html;
-  $('#side').innerHTML=`<h2>Research Library</h2><a href="#q">Search</a><a href="#">Dashboard</a><p class="mute">Countries</p>${all('country').map(c=>`<a href="#c/${c.id}">${E(c.name)}</a>`).join('')}<hr><a href="#data">Database, backup and restore</a><a href="#settings">Settings</a>`;
+  $('#side').innerHTML=`<h2>Research Library</h2><a href="#q">Search</a><a href="#">Dashboard</a><a href="#m">Matches</a><p class="mute">Countries</p>${all('country').map(c=>`<a href="#c/${c.id}">${E(c.name)}</a>`).join('')}<hr><a href="#data">Database, backup and restore</a><a href="#settings">Settings</a>`;
   if(p==='q'){search();$('#q').focus()}
   if(p==='settings')navigator.storage?.persisted().then(ok=>ok||navigator.storage.persist()).then(ok=>{const e=$('#persist');if(e)e.textContent=ok?'Storage protection is on.':'This browser has not granted storage protection. Installing the app may help.'});
 }
@@ -119,7 +136,7 @@ function search(){
     if(o.type==='meta')continue;
     const team=o.type==='player'?R.get(o.teamId):o.type==='team'?o:null;
     if(c&&(team?.countryId??o.id)!==c)continue;if(t&&team?.id!==t)continue;if(p&&(o.type!=='player'||o.pos!==+p))continue;
-    const link=`#${o.type==='country'?'c':o.type==='team'?'t':'p'}/${o.id}`;
+    const link=`#${{country:'c',team:'t',player:'p',match:'m'}[o.type]}/${o.id}`;
     if(text(o).includes(q))add(link,o.name+(o.type==='player'?' ('+clubName(o)+')':''));
     for(const s of o.sections||[])if(q&&(s.title+' '+s.text).toLowerCase().includes(q))add(`#s/${o.id}/${s.id}`,o.name+': '+s.title);
   }
@@ -132,6 +149,8 @@ async function act(a,id){
   const [page,oid]=route,o=R.get(oid),rec=R.get(id);
   if(a==='mode'){editing=!editing}
   else if(a==='cloud'){await connect();return}
+  else if(a==='addm'){await matchForm()}
+  else if(a==='arch'||a==='restore'){rec.archived=a==='arch'?1:0;await save(rec);if(a==='arch'){location.hash='m';toast('اتنقلت للأرشيف')}}
   else if(a==='sort')teamSort=teamSort==='az'?'manual':'az';
   else if(a==='addc')await countryForm();
   else if(a==='addt')await teamForm(null,id);
@@ -143,11 +162,11 @@ async function act(a,id){
     const l=rec.type==='country'?all('country'):rec.type==='team'?inC(rec.countryId):squad(rec.teamId).filter(p=>p.pos===rec.pos);
     await swap(rec,l[l.indexOf(rec)+(a==='up'?-1:1)])}
   else if(a==='del'){
-    const msg={country:'Delete this country and its teams? Player profiles are kept under "without a club".',team:'Delete this team and its research? Player profiles are kept under "without a club".',player:'Permanently delete this player and all his research?'}[rec.type];
+    const msg={country:'Delete this country and its teams? Player profiles are kept under "without a club".',team:'Delete this team and its research? Player profiles are kept under "without a club".',match:'متأكد إنك عايز تمسح المباراة دي نهائي؟',player:'Permanently delete this player and all his research?'}[rec.type];
     if(!confirm(msg))return;
     const teams=rec.type==='country'?inC(id):rec.type==='team'?[rec]:[];
     const freed=teams.flatMap(t=>squad(t.id));freed.forEach(p=>p.teamId=null);
-    const gone=[id,...teams.map(t=>t.id)];await write(freed,gone);gone.forEach(i=>R.delete(i))}
+    const gone=[id,...teams.map(t=>t.id)];await write(freed,gone);gone.forEach(i=>R.delete(i));if(rec.type==='match'&&page==='m')location.hash='ar'}
   else if(a==='export'){await exportData()}
   else if(a==='import'){$('#file').click();return}
   else if(o){
@@ -158,7 +177,8 @@ async function act(a,id){
       let h;const commit=async()=>{clearTimeout(h);const v=$('#editor')?.value??last;last=v;s.text=v;await save(o);const st=$('#state');if(st)st.textContent='Saved'};
       let last=s.text;$('#editor').oninput=e=>{last=s.text=e.target.value;$('#state').textContent='Saving…';clearTimeout(h);h=setTimeout(commit,500)};
       $('#done').onclick=async()=>{await commit();render();toast('Saved')};$('#editor').onblur=commit;return}
-    if(a==='sadd'||a==='sren'){const v=await ask('Section title',[['t','Title','text',s?.title]]);if(!v?.t)return;if(a==='sren')s.title=v.t;else o.sections.push(...sections([v.t]))}
+    if(a==='st'){s.st=((s.st||0)+1)%3}
+    else if(a==='sadd'||a==='sren'){const v=await ask('Section title',[['t','Title','text',s?.title]]);if(!v?.t)return;if(a==='sren')s.title=v.t;else o.sections.push(...sections([v.t]))}
     else if(a==='sup'||a==='sdown')move(o.sections,o.sections.indexOf(s),a==='sup'?-1:1);
     else if(a==='sdel'){if(!confirm('Delete the section "'+s.title+'" and its text?'))return;o.sections=o.sections.filter(x=>x!==s)}
     else if(a[0]==='f'){o.fields||=[];const i=o.fields.findIndex(f=>f.id===id),f=o.fields[i];
@@ -168,7 +188,7 @@ async function act(a,id){
     else if(a[0]==='x'){const i=o.transfers.findIndex(x=>x.id===id),x=o.transfers[i];
       if(a==='xdel'){if(!confirm('Delete this history entry?'))return;o.transfers.splice(i,1)}
       else{const v=await ask('Transfer record',[['from','From','text',x?.from],['to','To','text',x?.to],['date','Date','date',x?.date],['note','Fee or notes','text',x?.note]]);if(!v)return;x?Object.assign(x,v):o.transfers.push({id:uid(),...v})}}
-    await save(o);if(a==='sdel'&&page==='s'){location.hash=(o.type==='team'?'t/':'p/')+o.id;return}
+    await save(o);if(a==='sdel'&&page==='s'){location.hash={team:'t/',player:'p/',match:'m/'}[o.type]+o.id;return}
   }
   render()}
 
@@ -178,7 +198,7 @@ async function exportData(){
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'football-research',version:1,records:[...R.values()]})],{type:'application/json'}));
   a.download='football-backup-'+new Date().toISOString().slice(0,19).replace(/:/g,'-')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 const str=v=>typeof v==='string';
-const valid=r=>r&&str(r.id)&&/^[\w-]+$/.test(r.id)&&(r.type==='meta'||r.type==='gone'||(['country','team','player'].includes(r.type)&&str(r.name)
+const valid=r=>r&&str(r.id)&&/^[\w-]+$/.test(r.id)&&(r.type==='meta'||r.type==='gone'||(['country','team','player','match'].includes(r.type)&&str(r.name)
   &&(r.type==='country'||(Array.isArray(r.sections)&&r.sections.every(s=>s&&/^\w+$/.test(s.id)&&str(s.title)&&str(s.text))&&Array.isArray(r.fields)&&r.fields.every(f=>f&&/^\w+$/.test(f.id))))
   &&(r.type!=='player'||(POS[r.pos]&&Array.isArray(r.transfers)&&r.transfers.every(x=>x&&/^\w+$/.test(x.id))))));
 async function importData(file){

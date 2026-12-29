@@ -22,10 +22,10 @@ async function run(pullOnly){
   for(let i=0;i<sent.length;i+=10){const part=sent.slice(i,i+10);
     await rpc(part.map(({dirty,...x})=>x),null);
     await merge(part,(x,now)=>now&&now.u===x.u?{...now,dirty:0}:null)}
-  const res=await rpc([],ls.get('since')||'1970-01-01');
+  const res=await rpc([],ls.get('since2')||'1970-01-01');
   const got=res.records.filter(valid);
   await merge(got,(x,now)=>!now||x.u>(now.u||0)?x:null);
-  ls.set('since',res.now);
+  ls.set('since2',res.now);
   await load();
   note('Cloud: synced at '+new Date().toLocaleTimeString());
   if(got.length&&!$('#editor')&&!$('#dlg').open&&!['q','s'].includes(route[0]))render()}
@@ -37,7 +37,7 @@ const later=()=>{clearTimeout(timer);timer=setTimeout(sync,1500)};
 async function connect(){
   const v=await ask('Connect to cloud',[['code','Secret code (16 characters or more, same on every device)','password']]);
   if(!v)return;if(v.code.length<16)return alert('Use at least 16 characters.');
-  await syncing;const old=ls.get('code');ls.set('code',v.code);ls.set('since','');
+  await syncing;const old=ls.get('code');ls.set('code',v.code);ls.set('since2','');
   try{await run(true)}catch(e){ls.set('code',old||'');return alert('Could not connect: '+e.message)}
   // a new device has its own empty default countries: drop the duplicates
   const cs=all('country').sort((a,b)=>inC(b.id).length-inC(a.id).length||a.id.localeCompare(b.id)),seen=new Set(),extra=[];
